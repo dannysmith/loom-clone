@@ -18,7 +18,7 @@ The menu bar popover went janky after the move to macOS 27 / Xcode 27 (no app co
 
 ## To do
 
-- [ ] Danny: confirm mode switching by real clicks no longer widens the picker.
-- [ ] Danny: add `.claude/settings.json` with `sandbox.excludedCommands` for `make *`, `xcodebuild *` and `xcodegen *` (agents can't write it).
-- [ ] If anything still jumps: try `NSHostingController.sizingOptions = .preferredContentSize` (Apple's recommended setup for popovers) and drop the hard-coded `popover.contentSize`.
+- [x] Danny: confirm mode switching by real clicks no longer widens the picker. Confirmed: mode switching, sliders and layout all behave.
+- [x] Danny: add `sandbox.excludedCommands` for `make *`, `xcodebuild *` and `xcodegen *` to his local Claude settings.
+- [ ] If anything jumps again: try `NSHostingController.sizingOptions = .preferredContentSize` (Apple's recommended setup for popovers) and drop the hard-coded `popover.contentSize`.
 - [ ] SwiftFormat 0.64.7 added `nestedIf` / `repeatedGuard`; 7 files fail `swiftformat --lint`. Separate commit.

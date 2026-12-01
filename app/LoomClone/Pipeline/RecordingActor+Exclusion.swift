@@ -53,20 +53,18 @@ extension RecordingActor {
         var exceptingWindows: [SCWindow] = []
 
         // Desktop icons: exclude Finder, but re-include its browser windows
-        if exclusion.hideDesktopIcons {
-            if let finder = content.applications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) {
-                if !appsToExclude.contains(where: { $0.processID == finder.processID }) {
-                    appsToExclude.append(finder)
-                    Log.exclusion.log("Excluding Finder for desktop icons")
-                }
-                // Re-include Finder windows at normal window level (browser windows).
-                // Desktop icon windows sit at kCGDesktopIconWindowLevel and stay excluded.
-                exceptingWindows = content.windows.filter {
-                    $0.owningApplication?.processID == finder.processID && $0.windowLayer == 0
-                }
-                if !exceptingWindows.isEmpty {
-                    Log.exclusion.log("Excepting \(exceptingWindows.count) Finder browser window(s)")
-                }
+        if exclusion.hideDesktopIcons, let finder = content.applications.first(where: { $0.bundleIdentifier == "com.apple.finder" }) {
+            if !appsToExclude.contains(where: { $0.processID == finder.processID }) {
+                appsToExclude.append(finder)
+                Log.exclusion.log("Excluding Finder for desktop icons")
+            }
+            // Re-include Finder windows at normal window level (browser windows).
+            // Desktop icon windows sit at kCGDesktopIconWindowLevel and stay excluded.
+            exceptingWindows = content.windows.filter {
+                $0.owningApplication?.processID == finder.processID && $0.windowLayer == 0
+            }
+            if !exceptingWindows.isEmpty {
+                Log.exclusion.log("Excepting \(exceptingWindows.count) Finder browser window(s)")
             }
         }
 

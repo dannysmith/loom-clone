@@ -162,8 +162,7 @@ final class CameraPreviewLayerView: NSView {
     nonisolated private func filteredSampleBuffer(from sampleBuffer: CMSampleBuffer) -> CMSampleBuffer? {
         guard let state = adjustmentsState else { return nil }
         let adj = state.value
-        guard !adj.isDefault else { return nil }
-        guard let inputBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
+        guard !adj.isDefault, let inputBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return nil }
 
         let width = CVPixelBufferGetWidth(inputBuffer)
         let height = CVPixelBufferGetHeight(inputBuffer)

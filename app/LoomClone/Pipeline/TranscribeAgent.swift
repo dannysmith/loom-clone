@@ -548,9 +548,8 @@ actor TranscribeAgent {
         let events = json["events"] as? [[String: Any]] ?? []
         var markers: [ChapterMarker] = []
         for event in events {
-            guard event["kind"] as? String == "chapter.marker" else { continue }
-            guard let t = event["t"] as? Double, t >= 0 else { continue }
-            guard let payload = event["data"] as? [String: Any],
+            guard event["kind"] as? String == "chapter.marker", let t = event["t"] as? Double, t >= 0,
+                  let payload = event["data"] as? [String: Any],
                   let id = payload["id"] as? String, !id.isEmpty
             else { continue }
             markers.append(ChapterMarker(id: id, t: t))

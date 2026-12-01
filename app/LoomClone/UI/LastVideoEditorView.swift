@@ -229,14 +229,12 @@ struct LastVideoEditorView: View {
                     if let v = json["visibility"] as? String { currentVisibility = v }
                 }
                 editing = false
+            } else if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let message = json["error"] as? String
+            {
+                errorMessage = message
             } else {
-                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                   let message = json["error"] as? String
-                {
-                    errorMessage = message
-                } else {
-                    errorMessage = "Save failed (\(http.statusCode))"
-                }
+                errorMessage = "Save failed (\(http.statusCode))"
             }
         } catch APIClient.ClientError.missingAPIKey {
             errorMessage = "No API key configured"

@@ -84,8 +84,7 @@ struct AppExclusionState {
         // Desktop-icon hiding doesn't count here: the desktop isn't an app
         // the user can focus, so it can never be the reason a window is
         // invisible in the recording.
-        guard !excludedBundleIDs.isEmpty else { return clearIfWarning() }
-        guard let bundleID, excludedBundleIDs.contains(bundleID) else { return clearIfWarning() }
+        guard !excludedBundleIDs.isEmpty, let bundleID, excludedBundleIDs.contains(bundleID) else { return clearIfWarning() }
         guard warnedBundleID != bundleID else { return .none }
         warnedBundleID = bundleID
         return .warn(bundleID: bundleID)

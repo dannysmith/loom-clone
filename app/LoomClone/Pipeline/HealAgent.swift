@@ -73,8 +73,8 @@ actor HealAgent {
             // when the session ended.
             if LocalRecordings.isOutsideStartupWindow(recordingJSON) { continue }
 
-            guard let parsed = parseTimelineForHealing(sessionDirectory: entry, jsonURL: recordingJSON) else { continue }
-            guard !parsed.unhealedFilenames.isEmpty else { continue }
+            guard let parsed = parseTimelineForHealing(sessionDirectory: entry, jsonURL: recordingJSON),
+                  !parsed.unhealedFilenames.isEmpty else { continue }
 
             Task {
                 await self.heal(

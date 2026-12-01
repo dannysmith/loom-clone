@@ -79,12 +79,10 @@ extension RecordingActor {
         markAudioArrived()
         markAudioSampleReceived()
         diagnostics.audioSamplesReceived += 1
-        guard isRecording else { return }
-        guard let startTime = recordingStartTime else { return }
+        guard isRecording, let startTime = recordingStartTime else { return }
 
         let originalPTS = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        guard originalPTS.isValid else { return }
-        guard (originalPTS - startTime) >= .zero else { return }
+        guard originalPTS.isValid, (originalPTS - startTime) >= .zero else { return }
         // Captured during a pause that has since ended: its logical PTS would
         // land behind the last pre-pause sample now the pause is folded into
         // the accumulator, and a backward PTS fails the writer input outright.
@@ -112,14 +110,13 @@ extension RecordingActor {
 
         // Raw audio path: routes to camera.mp4 audio when shared session is
         // active, or audio.m4a when the standalone mic feeds the HLS writer.
-        if pauseStartHostTime == nil, logicalPTS >= .zero {
-            if let rawOut = retimedCopy(of: sampleBuffer, pts: logicalPTS, duration: duration, label: "raw audio") {
-                if sharedSessionAudioActive {
-                    await cameraRawWriter?.appendAudio(rawOut)
-                } else {
-                    await audioRawWriter?.append(rawOut)
-                }
-            }
+        guard pauseStartHostTime == nil, logicalPTS >= .zero,
+              let rawOut = retimedCopy(of: sampleBuffer, pts: logicalPTS, duration: duration, label: "raw audio")
+        else { return }
+        if sharedSessionAudioActive {
+            await cameraRawWriter?.appendAudio(rawOut)
+        } else {
+            await audioRawWriter?.append(rawOut)
         }
     }
 
@@ -136,8 +133,7 @@ extension RecordingActor {
               let startTime = recordingStartTime else { return nil }
 
         let originalPTS = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
-        guard originalPTS.isValid else { return nil }
-        guard !RecordingClock.predatesResume(
+        guard originalPTS.isValid, !RecordingClock.predatesResume(
             capturePTS: originalPTS,
             lastResumeHostTime: lastResumeHostTime
         ) else { return nil }

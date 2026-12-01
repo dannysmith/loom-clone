@@ -122,7 +122,7 @@ struct MenuView: View {
             if coordinator.availableModes.count > 1 {
                 Picker("Mode", selection: $coordinator.mode) {
                     ForEach(coordinator.availableModes, id: \.self) { mode in
-                        Label(mode.displayName, systemImage: mode.systemImage)
+                        Label(mode.shortName, systemImage: mode.systemImage)
                             .tag(mode)
                     }
                 }

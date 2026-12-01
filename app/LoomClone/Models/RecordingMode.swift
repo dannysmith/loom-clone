@@ -13,6 +13,17 @@ enum RecordingMode: String, CaseIterable {
         }
     }
 
+    /// Label for the popover's mode picker. Kept short because macOS 26+
+    /// segmented controls size every segment to the widest label, and after a
+    /// click the control can briefly snap to that ideal width: with
+    /// "Screen + Camera" that's 387pt, wider than the popover.
+    var shortName: String {
+        switch self {
+        case .screenAndCamera: "Both"
+        default: displayName
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .cameraOnly: "video.fill"

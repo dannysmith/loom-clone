@@ -25,15 +25,21 @@ private let cameraPreviewFilterQueue = DispatchQueue(
 /// Properties:
 /// - Hardware-accelerated GPU rendering, no per-frame CPU work
 /// - Horizontally mirrored so the camera reads like a mirror (selfie convention)
-/// - `enqueue(_:)` is thread-safe and can be called from any queue (per Apple's
-///   contract for `AVSampleBufferDisplayLayer`)
+/// - `enqueue(_:)` is thread-safe and can be called from any queue. The layer
+///   itself is main-actor-only; frames go through its `sampleBufferRenderer`,
+///   which Apple documents as safe to feed from a background thread.
 /// - Aspect-fill cropping
 /// - Applies camera adjustments on the way through when a
 ///   `CameraAdjustmentsState` is attached and its value is non-default.
 ///   Fast-paths the original sample buffer through unchanged otherwise.
 @MainActor
 final class CameraPreviewLayerView: NSView {
-    nonisolated(unsafe) private let displayLayer = AVSampleBufferDisplayLayer()
+    private let displayLayer: AVSampleBufferDisplayLayer
+    /// The layer's renderer, captured once on the main actor so the capture
+    /// queue can enqueue without touching the main-actor-only layer.
+    /// `AVSampleBufferVideoRenderer` is marked non-Sendable, but Apple's docs
+    /// state it's built for background-thread enqueueing.
+    nonisolated(unsafe) private let renderer: AVSampleBufferVideoRenderer
 
     // MARK: - Filter State
 
@@ -44,6 +50,8 @@ final class CameraPreviewLayerView: NSView {
     nonisolated private static let rec709ColorSpace = CGColorSpace(name: CGColorSpace.itur_709)!
 
     override init(frame: NSRect) {
+        displayLayer = AVSampleBufferDisplayLayer()
+        renderer = displayLayer.sampleBufferRenderer
         // Separate CIContext from the compositor's — the preview/overlay
         // path must keep running even if the compositor's context is mid-
         // rebuild.
@@ -60,6 +68,8 @@ final class CameraPreviewLayerView: NSView {
     }
 
     required init?(coder: NSCoder) {
+        displayLayer = AVSampleBufferDisplayLayer()
+        renderer = displayLayer.sampleBufferRenderer
         if let device = MTLCreateSystemDefaultDevice() {
             self.filterContext = CIContext(
                 mtlDevice: device,
@@ -138,18 +148,10 @@ final class CameraPreviewLayerView: NSView {
         // incoming PTS domain isn't perfectly aligned.
         Self.markDisplayImmediately(toEnqueue)
 
-        if #available(macOS 15.0, *) {
-            let renderer = displayLayer.sampleBufferRenderer
-            if renderer.status == .failed {
-                renderer.flush()
-            }
-            renderer.enqueue(toEnqueue)
-        } else {
-            if displayLayer.status == .failed {
-                displayLayer.flush()
-            }
-            displayLayer.enqueue(toEnqueue)
+        if renderer.status == .failed {
+            renderer.flush()
         }
+        renderer.enqueue(toEnqueue)
     }
 
     /// Apply camera adjustments to a sample buffer and wrap the filtered pixel
@@ -285,10 +287,6 @@ final class CameraPreviewLayerView: NSView {
 
     /// Flush any pending frames. Useful when switching sources or after errors.
     nonisolated func flush() {
-        if #available(macOS 15.0, *) {
-            displayLayer.sampleBufferRenderer.flush()
-        } else {
-            displayLayer.flush()
-        }
+        renderer.flush()
     }
 }

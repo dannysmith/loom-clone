@@ -116,6 +116,7 @@ struct LastVideoEditorView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .buttonSizing(.flexible)
 
         if let errorMessage {
             Text(errorMessage)

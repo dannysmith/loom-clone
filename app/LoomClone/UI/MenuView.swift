@@ -114,7 +114,7 @@ struct MenuView: View {
             // Camera adjustments. Only shown when a camera is selected — the
             // sliders affect nothing if there's no camera feed to filter.
             if coordinator.selectedCamera != nil {
-                cameraAdjustmentsSection
+                CameraAdjustmentsSection(coordinator: coordinator)
             }
 
             // Mode picker — only shown when more than one mode is reachable.
@@ -128,10 +128,11 @@ struct MenuView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .buttonSizing(.flexible)
             }
 
-            // Output preset picker. 1440p is hidden when no selected source
-            // can natively feed it.
+            // Output preset and frame-rate pickers. 1440p is hidden when no
+            // selected source can natively feed it.
             qualityPicker
 
             // App exclusion — only shown when a display is selected and idle.
@@ -141,8 +142,8 @@ struct MenuView: View {
 
             Button(action: onRecord) {
                 Label("Record", systemImage: "record.circle.fill")
-                    .frame(maxWidth: .infinity)
             }
+            .buttonSizing(.flexible)
             .buttonStyle(.borderedProminent)
             .tint(.red)
             .controlSize(.large)
@@ -180,7 +181,12 @@ struct MenuView: View {
             }
         }
         .padding(12)
-        .frame(width: 300)
+        // Every control must fit the 296pt inner width at its *minimum* size.
+        // A control whose AppKit minimum exceeds it (macOS 26+ segmented
+        // controls are much wider than before) overflows, and the whole
+        // popover re-centres sideways on the next layout pass. Prefer
+        // `.buttonSizing(.flexible)` / `maxWidth: .infinity` over fixed widths.
+        .frame(width: 320)
         // Re-read the Keychain whenever the popover opens, in case the
         // user edited settings since last open. `APIKeyStatus` is a cache,
         // not a live Keychain listener.
@@ -312,60 +318,6 @@ struct MenuView: View {
         }
     }
 
-    // MARK: - Camera Adjustments
-
-    @ViewBuilder
-    private var cameraAdjustmentsSection: some View {
-        let tempBinding = Binding<Double>(
-            get: { Double(coordinator.cameraAdjustments.temperature) },
-            set: { coordinator.cameraAdjustments.temperature = CGFloat($0) }
-        )
-        let brightnessBinding = Binding<Double>(
-            get: { Double(coordinator.cameraAdjustments.brightness) },
-            set: { coordinator.cameraAdjustments.brightness = CGFloat($0) }
-        )
-
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Camera")
-                    .font(.caption.bold())
-                    .foregroundStyle(.secondary)
-                Spacer()
-                if !coordinator.cameraAdjustments.isDefault {
-                    Button("Reset") {
-                        coordinator.resetCameraAdjustments()
-                    }
-                    .buttonStyle(.borderless)
-                    .font(.caption)
-                }
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "thermometer.sun")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Slider(value: tempBinding, in: 2500 ... 10000)
-                Text("\(Int(coordinator.cameraAdjustments.temperature))K")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 52, alignment: .trailing)
-            }
-
-            HStack(spacing: 8) {
-                Image(systemName: "sun.max")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 16)
-                Slider(value: brightnessBinding, in: -2 ... 2)
-                Text(String(format: "%+.1f EV", coordinator.cameraAdjustments.brightness))
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 52, alignment: .trailing)
-            }
-        }
-    }
-
     // MARK: - Quality Picker
 
     @ViewBuilder
@@ -377,7 +329,9 @@ struct MenuView: View {
         let presets = OutputPreset.all.filter {
             $0 != .p1440 || coordinator.is1440pAvailable
         }
-        HStack(spacing: 8) {
+        // Stacked rather than side by side: on macOS 26+ the two segmented
+        // controls need ~318pt together, more than the popover's inner width.
+        VStack(spacing: 8) {
             Picker("Quality", selection: $coordinator.outputPreset) {
                 ForEach(presets) { preset in
                     Text(preset.label)
@@ -386,6 +340,7 @@ struct MenuView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .buttonSizing(.flexible)
 
             fpsPicker
         }
@@ -426,7 +381,7 @@ struct MenuView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .frame(width: 100)
+        .buttonSizing(.flexible)
         .disabled(!available && coordinator.frameRate == .thirtyFPS)
         .opacity(available || coordinator.frameRate == .sixtyFPS ? 1.0 : 0.5)
     }
@@ -499,6 +454,64 @@ struct MenuView: View {
             return "Main Display"
         }
         return "Display \(display.displayID)"
+    }
+}
+
+/// Leaf view for the camera temperature / brightness sliders. Isolated so a
+/// slider drag (many updates per second) re-renders only this section, not the
+/// parent MenuView (which hosts NativePopUpPicker — see the picker-flood note).
+private struct CameraAdjustmentsSection: View {
+    let coordinator: RecordingCoordinator
+
+    var body: some View {
+        let tempBinding = Binding<Double>(
+            get: { Double(coordinator.cameraAdjustments.temperature) },
+            set: { coordinator.cameraAdjustments.temperature = CGFloat($0) }
+        )
+        let brightnessBinding = Binding<Double>(
+            get: { Double(coordinator.cameraAdjustments.brightness) },
+            set: { coordinator.cameraAdjustments.brightness = CGFloat($0) }
+        )
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Camera")
+                    .font(.caption.bold())
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if !coordinator.cameraAdjustments.isDefault {
+                    Button("Reset") {
+                        coordinator.resetCameraAdjustments()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "thermometer.sun")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Slider(value: tempBinding, in: 2500 ... 10000)
+                Text("\(Int(coordinator.cameraAdjustments.temperature))K")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 52, alignment: .trailing)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "sun.max")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16)
+                Slider(value: brightnessBinding, in: -2 ... 2)
+                Text(String(format: "%+.1f EV", coordinator.cameraAdjustments.brightness))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .frame(width: 52, alignment: .trailing)
+            }
+        }
     }
 }
 

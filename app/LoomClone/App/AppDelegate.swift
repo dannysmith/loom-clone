@@ -11,10 +11,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let coordinator = RecordingCoordinator()
     private let healAgent = HealAgent()
     let transcribeAgent = TranscribeAgent()
+    #if DEBUG
+        private var debugBridge: DebugBridge?
+    #endif
 
     func applicationDidFinishLaunching(_: Notification) {
         setupStatusItem()
         setupPopover()
+        #if DEBUG
+            debugBridge = try? DebugBridge { [weak self] request in
+                self?.handleDebugRequest(request) ?? DebugBridge.Response(status: 503, body: Data())
+            }
+        #endif
 
         // Hand agents to the coordinator so post-stop handoffs work,
         // and kick off startup scans for healing and transcription.
@@ -64,8 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
         if let button = statusItem.button {
+            // A hammer marks the Debug app ("LoomClone Dev") so it's
+            // distinguishable from the installed copy in the menu bar.
             button.image = NSImage(
-                systemSymbolName: "record.circle",
+                systemSymbolName: AppEnvironment.isDebug ? "hammer.circle" : "record.circle",
                 accessibilityDescription: "LoomClone"
             )
             button.action = #selector(togglePopover)
@@ -87,9 +97,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(rootView: content)
         self.popover = popover
 
-        // Close popover when clicking outside
+        // Close popover when clicking outside. Skipped while the debug bridge
+        // has pinned it open (`.applicationDefined`); Release builds never pin.
         eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            self?.closePopover()
+            guard let self, popover.behavior == .transient else { return }
+            closePopover()
         }
     }
 
@@ -197,3 +209,64 @@ extension AppDelegate: NSPopoverDelegate {
         coordinator.popoverWillClose()
     }
 }
+
+// MARK: - Debug Bridge
+
+#if DEBUG
+    private extension AppDelegate {
+        /// Routes for `DebugBridge`. Every route responds with `/state`'s JSON
+        /// (after acting, where it acts):
+        ///   /state                   app and popover state
+        ///   /popover/open, /close    show (pinned open) or hide the popover
+        ///   /mode?value=cameraOnly   set the recording mode (a `RecordingMode` raw value)
+        func handleDebugRequest(_ request: DebugBridge.Request) -> DebugBridge.Response {
+            switch request.path {
+            case "/state":
+                break
+            case "/popover/open":
+                // Pinned, so it stays open while Danny uses other apps or
+                // spaces. Off-space windows can still be captured by ID.
+                popover.behavior = .applicationDefined
+                openPopover()
+            case "/popover/close":
+                closePopover()
+                popover.behavior = .transient
+            case "/mode":
+                guard let mode = request.query["value"].flatMap(RecordingMode.init(rawValue:)) else {
+                    return debugJSON(["error": "value must be one of \(RecordingMode.allCases.map(\.rawValue))"], status: 400)
+                }
+                coordinator.mode = mode
+            default:
+                return debugJSON(["error": "unknown path \(request.path)"], status: 404)
+            }
+            return debugJSON(debugState())
+        }
+
+        func debugState() -> [String: Any] {
+            let hostingView = popover.contentViewController?.view
+            return [
+                "state": "\(coordinator.state)",
+                "mode": coordinator.mode.rawValue,
+                "availableModes": coordinator.availableModes.map(\.rawValue),
+                "outputPreset": coordinator.outputPreset.label,
+                "frameRate": coordinator.frameRate.rawValue,
+                "display": coordinator.selectedDisplay.map { "\($0.displayID)" } ?? NSNull(),
+                "camera": coordinator.selectedCamera?.localizedName ?? NSNull(),
+                "microphone": coordinator.selectedMicrophone?.localizedName ?? NSNull(),
+                "popover": [
+                    "shown": popover.isShown,
+                    "contentSize": "\(popover.contentSize)",
+                    // AppKit screen coordinates: origin at the bottom left.
+                    "windowFrame": hostingView?.window.map { "\($0.frame)" } ?? NSNull(),
+                    "hostingViewFrame": hostingView.map { "\($0.frame)" } ?? NSNull(),
+                    "fittingSize": hostingView.map { "\($0.fittingSize)" } ?? NSNull(),
+                ] as [String: Any],
+            ]
+        }
+
+        func debugJSON(_ object: [String: Any], status: Int = 200) -> DebugBridge.Response {
+            let body = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+            return DebugBridge.Response(status: status, body: body)
+        }
+    }
+#endif

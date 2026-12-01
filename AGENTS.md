@@ -67,8 +67,25 @@ A Makefile at `app/Makefile` wraps common commands. Run `cd app && make help` to
 - `make regen` — regenerate Xcode project from `project.yml`
 - `make format` — run SwiftFormat on all Swift files
 - `make lint` / `make lint-fix` — run SwiftLint / auto-fix violations
+- `make run` — build "LoomClone Dev" (Debug, signed) and launch it, replacing a running copy
+- `make ui CMD=…` / `make screenshot` — drive and look at the running dev app (see "Seeing and driving the app" below)
 
-To build the Mac app as an agent, use `cd app && make agent-build` — it disables SwiftPM's nested sandbox (which the outer sandbox makes redundant) and skips codesigning, so products are Debug-unsigned. **It still needs the bash sandbox off**: Swift macro expansion runs `swift-plugin-server` as a subprocess, which the sandbox blocks, and the failure surfaces as a misleading `external macro implementation type 'ObservationMacros.ObservableMacro' could not be found … produced malformed response` on every `@Observable` type rather than as a permission error. Signed/runnable builds are Danny's, via Xcode. If package resolution fails after a dependency change, `xcodebuild -resolvePackageDependencies` may need one approved unsandboxed run. `make agent-test` is the test-running equivalent, but `xcodebuild test` talks to `testmanagerd`, which the bash sandbox blocks — expect to need an unsandboxed run for the test step itself.
+To build the Mac app as an agent, use `cd app && make agent-build` — it disables SwiftPM's nested sandbox (which the outer sandbox makes redundant) and skips codesigning, so products are Debug-unsigned. **It still needs the bash sandbox off**: Swift macro expansion runs `swift-plugin-server` as a subprocess, which the sandbox blocks, and the failure surfaces as a misleading `external macro implementation type 'ObservationMacros.ObservableMacro' could not be found … produced malformed response` on every `@Observable` type rather than as a permission error. If package resolution fails after a dependency change, `xcodebuild -resolvePackageDependencies` may need one approved unsandboxed run. `make agent-test` is the test-running equivalent, but `xcodebuild test` talks to `testmanagerd`, which the bash sandbox blocks — expect to need an unsandboxed run for the test step itself.
+
+### Seeing and driving the app
+
+A passing build is not a working UI. After changing the popover or any other UI, launch the dev app and look. All of these run outside the bash sandbox.
+
+- **The dev app.** Debug builds are a separate app, "LoomClone Dev" (`is.danny.loomclone.dev`, a hammer in the menu bar), so it runs alongside Danny's installed copy with its own storage and its own macOS permissions (see `docs/developer/build-configurations.md`). `make run` builds it signed with the Apple account in Xcode, so permissions survive rebuilds.
+- **The debug bridge.** Debug builds run a tiny HTTP server on `127.0.0.1:47323` (`App/DebugBridge.swift`, routes in `AppDelegate`; compiled out of Release). `make ui CMD=open` pins the popover open, so it stays open while Danny works in other apps or spaces; `CMD=close` unpins and closes it. `CMD=state` prints app and popover state, including the popover's window, content and fitting sizes. `CMD='get /mode?value=cameraOnly'` calls any route. Add routes there when an agent needs to drive or read something new.
+- **Screenshots.** `make screenshot` captures the open popover into `docs/tasks-todo/temporary/screenshots/` and prints the path; `make screenshot WINDOW=Settings` captures a window by title. It captures by window ID, so it works even when the popover is on another space. The preview area shows the real camera or screen.
+- **Accessibility and mouse.** `make ui CMD=tree`, `CMD='click Camera'`, `CMD='press Camera'` and `CMD='drag Temperature 0.8'` use accessibility and real mouse events (`scripts/ui.swift`). They only work when the app is frontmost on the current space: macOS doesn't expose a background popover's contents, and mouse events go to whatever is on screen. A state change made through the bridge doesn't go through AppKit's click handling, so a bug that only happens on a real click needs these, or Danny.
+- **The menu bar item can't be clicked from a script on macOS 27.** A system process, MenuBarAgent, draws every status item and refuses accessibility presses (and on Danny's MacBook the item is often hidden behind the notch). Use the bridge to open the popover.
+- **Logs:** `/usr/bin/log show --last 10m --predicate 'process == "LoomClone Dev"' --style compact`, or `log stream` with the same predicate. Use the full path: in zsh, `log` is a shell builtin.
+
+### Skills
+
+Apple's skills are installed at user level in `~/.claude/skills` and are more current than a model's training: `swiftui-specialist` and `swiftui-whats-new-27` for SwiftUI work, and `swift-concurrency-pro` for code that crosses isolation boundaries (capture callbacks, the pipeline actors, the preview layers).
 
 Direct commands (for reference or when you need different flags):
 

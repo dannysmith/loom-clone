@@ -4,6 +4,8 @@ For the full narrative walkthrough of the recording pipeline (actors, timing, mo
 
 ## Developer tooling
 
+- **Seeing the app:** `make run`, `make ui CMD=…` and `make screenshot` build, drive and capture the "LoomClone Dev" popover. See "Seeing and driving the app" in the root `AGENTS.md`.
+
 - **SwiftLint** runs as a post-compile build phase on every Xcode build. Config is at `app/.swiftlint.yml`. Run manually with `cd app && swiftlint lint` or auto-fix with `swiftlint --fix`.
 - **SwiftFormat** config is at `app/.swiftformat`. Run with `cd app && swiftformat .` to format all files. Run before committing Swift changes.
 - **Strict concurrency** is set to `complete` and **warnings are treated as errors** (`SWIFT_TREAT_WARNINGS_AS_ERRORS`). New code must be concurrency-safe — no `@unchecked Sendable` without justification.

@@ -47,11 +47,22 @@ targets:
         INFOPLIST_FILE: LoomClone/Info.plist
         CODE_SIGN_ENTITLEMENTS: LoomClone.entitlements
         PRODUCT_BUNDLE_IDENTIFIER: is.danny.loomclone
+        PRODUCT_NAME: LoomClone
+        # Fixed so `@testable import LoomClone` works whatever the product name.
+        PRODUCT_MODULE_NAME: LoomClone
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_HARDENED_RUNTIME: true
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: XT349SJG9U
+      # Debug builds are a separate app, "LoomClone Dev", so they can run
+      # alongside the installed copy and agent tooling can target them by
+      # name. Storage is separated in `AppEnvironment`; macOS permissions
+      # (screen, camera, mic) are granted per bundle ID.
+      configs:
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: is.danny.loomclone.dev
+          PRODUCT_NAME: LoomClone Dev
     postCompileScripts:
       - script: |
           if [ -x /opt/homebrew/bin/swiftlint ]; then
@@ -76,3 +87,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: is.danny.loomclone.tests
         GENERATE_INFOPLIST_FILE: true
         DEVELOPMENT_TEAM: XT349SJG9U
+      configs:
+        Debug:
+          TEST_HOST: "$(BUILT_PRODUCTS_DIR)/LoomClone Dev.app/Contents/MacOS/LoomClone Dev"

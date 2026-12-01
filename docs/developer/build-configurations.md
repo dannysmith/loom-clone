@@ -6,12 +6,15 @@ The macOS app uses `#if DEBUG` / `#else` compile-time branching to fully isolate
 
 | Concern | Debug (Xcode) | Release (/Applications) |
 | --- | --- | --- |
+| App name and bundle ID | "LoomClone Dev", `is.danny.loomclone.dev` | "LoomClone", `is.danny.loomclone` |
+| Menu bar icon | hammer | record circle |
 | Server URL default | `http://127.0.0.1:3000` | Empty — must be configured (or set by install script) |
 | UserDefaults suite | `is.danny.loomclone.debug` | `is.danny.loomclone.settings` |
 | Keychain service | `is.danny.loomclone.debug.apikey` | `is.danny.loomclone.apikey` |
 | Local recordings | `~/Library/Application Support/LoomClone-Debug/recordings/` | `~/Library/Application Support/LoomClone/recordings/` |
+| Debug bridge (`DebugBridge.swift`) | HTTP on `127.0.0.1:47323` | Compiled out |
 
-All of this lives in `AppEnvironment.swift`. The bundle ID (`is.danny.loomclone`) is the same for both — isolation is achieved via named suites and service identifiers, not separate bundle IDs.
+The storage rows live in `AppEnvironment.swift`; the name and bundle ID are set per configuration in `project.yml`. Separate bundle IDs mean the two apps can run side by side, and macOS grants screen, camera and microphone permissions to each separately (once, since both are signed with the same team).
 
 ## Implications
 

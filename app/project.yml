@@ -3,7 +3,9 @@ options:
   bundleIdPrefix: is.danny.loomclone
   deploymentTarget:
     macOS: "26.0"
-  xcodeVersion: "16.0"
+  # Keep in step with the installed Xcode, or it offers "Update to recommended
+  # settings", which writes into the generated (gitignored) project.
+  xcodeVersion: "27.2"
   minimumXcodeGenVersion: "2.40"
   createIntermediateGroups: true
 
@@ -55,6 +57,9 @@ targets:
         ENABLE_HARDENED_RUNTIME: true
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: XT349SJG9U
+        # The SwiftLint build phase reads the whole source tree, which Xcode's
+        # user-script sandbox denies unless every file is a declared input.
+        ENABLE_USER_SCRIPT_SANDBOXING: false
       # Debug builds are a separate app, "LoomClone Dev", so they can run
       # alongside the installed copy and agent tooling can target them by
       # name. Storage is separated in `AppEnvironment`; macOS permissions

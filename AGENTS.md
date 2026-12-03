@@ -115,6 +115,7 @@ Direct commands (for reference or when you need different flags):
 │   ├── LoomCloneTests/                   # XCTest unit tests for pure-logic layers
 │   ├── LoomClone.xcodeproj/             # generated — do not edit directly
 │   └── project.yml                       # XcodeGen source of truth
+├── icons/                                # app icon: AppIcon.icon (Icon Composer source) + Blender 3D render (see its README)
 ├── server/                               # Hono + Bun server (see server/CLAUDE.md)
 │   ├── CLAUDE.md                         #   scripts, layout, testing conventions
 │   ├── admin-client/                     #   Vite + React apps served in the admin panel

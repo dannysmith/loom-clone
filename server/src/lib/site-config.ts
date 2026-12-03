@@ -2,7 +2,7 @@
 // JSON-LD structured data, and attribution links. Edit values here —
 // everything downstream reads from this object.
 //
-// Admin-only strings (sidebar brand "LC", title suffix " · Admin") are
+// Admin-only strings (title suffix " · Admin") are
 // intentionally not included — they're UI concerns on a private surface.
 
 // Social profiles surfaced in viewer footers, feed metadata, etc.

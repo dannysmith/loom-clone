@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="silver" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#c3c9cf"/>
+    </linearGradient>
+  </defs>
+  <circle id="ring" cx="512" cy="512" r="352" fill="none" stroke="url(#silver)" stroke-width="48"/>
+</svg>

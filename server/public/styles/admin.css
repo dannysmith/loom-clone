@@ -30,11 +30,8 @@ body.admin--login {
 }
 
 .admin-brand {
-	font-weight: var(--font-weight-bold);
-	font-size: var(--font-size-sm);
-	text-decoration: none;
-	color: var(--color-fg);
-	letter-spacing: -0.02em;
+	display: block;
+	line-height: 0;
 }
 
 /* ------- Nav ------- */

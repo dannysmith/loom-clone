@@ -52,7 +52,8 @@ export function AdminLayout({ title, activePage, head, children }: Props) {
         <body class="admin" hx-boost="true" hx-ext="head-support">
           <aside class="admin-sidebar">
             <a href="/admin" class="admin-brand" title="Dashboard">
-              LC
+              {/* Rendered by icons/render-display-icon.py at the repo root. */}
+              <img src={staticUrl("images/app-icon.png")} width="32" height="32" alt="Loom Clone" />
             </a>
             <nav class="admin-nav">
               {NAV_ITEMS.map((item) => (

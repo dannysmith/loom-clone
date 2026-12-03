@@ -41,6 +41,9 @@ targets:
     platform: macOS
     sources:
       - path: LoomClone
+      # The app icon, an Icon Composer document. Xcode compiles it into
+      # Assets.car, with the Liquid Glass appearances. See icons/README.md.
+      - path: ../icons/AppIcon.icon
     dependencies:
       - package: argmax-oss-swift
         product: WhisperKit
@@ -52,6 +55,7 @@ targets:
         PRODUCT_NAME: LoomClone
         # Fixed so `@testable import LoomClone` works whatever the product name.
         PRODUCT_MODULE_NAME: LoomClone
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"
         ENABLE_HARDENED_RUNTIME: true

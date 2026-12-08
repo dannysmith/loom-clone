@@ -38,7 +38,8 @@ export function SettingsPage({ activeTab, children }: Props) {
 }
 
 // The global audio cleanup setting. Saves on change and re-renders itself from
-// what was stored, so the checkbox never shows a value that didn't save.
+// what was stored. The checkbox is disabled while a save is in flight: a second
+// change queued on this form would be dropped when the response replaces it.
 export function AudioCleanupSetting({ enabled }: { enabled: boolean }) {
   return (
     <form
@@ -46,6 +47,7 @@ export function AudioCleanupSetting({ enabled }: { enabled: boolean }) {
       hx-post="/admin/settings/audio-cleanup"
       hx-trigger="change"
       hx-swap="outerHTML"
+      hx-disabled-elt="find input"
     >
       <h3 class="system-section-title">Post-processing</h3>
       <label class="system-toggle">

@@ -3,21 +3,34 @@ import { createAdminToken, listAdminTokens, revokeAdminToken } from "../../lib/a
 import { createApiKey, listApiKeys, revokeApiKey } from "../../lib/api-keys";
 import { ConflictError, ValidationError } from "../../lib/errors";
 import { runSelfCheck } from "../../lib/self-check";
+import { getAudioCleanupDefault, setAudioCleanupDefault } from "../../lib/settings";
 import { createTag, deleteTag, getTag, listTags, updateTag } from "../../lib/tags";
-import { GeneralPane, SettingsPage } from "../../views/admin/pages/SettingsPage";
+import {
+  AudioCleanupSetting,
+  GeneralPane,
+  SettingsPage,
+} from "../../views/admin/pages/SettingsPage";
 import { ApiKeysPane } from "../../views/admin/partials/ApiKeysPane";
 import { TagEditRow, TagRow, TagsPane } from "../../views/admin/partials/TagsPane";
 import type { AdminEnv } from "./helpers";
 
 const settings = new Hono<AdminEnv>();
 
-settings.get("/", async (c) =>
-  c.html(
+settings.get("/", async (c) => {
+  const [report, audioCleanup] = await Promise.all([runSelfCheck(), getAudioCleanupDefault()]);
+  return c.html(
     <SettingsPage activeTab="general">
-      <GeneralPane report={await runSelfCheck()} />
+      <GeneralPane report={report} audioCleanup={audioCleanup} />
     </SettingsPage>,
-  ),
-);
+  );
+});
+
+// The checkbox posts on change; an unchecked box sends no field at all.
+settings.post("/audio-cleanup", async (c) => {
+  const body = await c.req.parseBody();
+  await setAudioCleanupDefault(body.enabled === "true");
+  return c.html(<AudioCleanupSetting enabled={await getAudioCleanupDefault()} />);
+});
 
 // --- Tags ---
 

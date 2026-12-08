@@ -10,8 +10,15 @@ import { getDb } from "../../../db/client";
 import { videos } from "../../../db/schema";
 import { setupTestEnv, type TestEnv, teardownTestEnv } from "../../../test-utils";
 import { probeDuration } from "../../derivatives";
+import { listEvents } from "../../events";
 import { DATA_DIR } from "../../paths";
-import { createVideo, getTranscript, getVideo, upsertTranscript } from "../../store";
+import {
+  createVideo,
+  getTranscript,
+  getVideo,
+  setVideoAudioCleanup,
+  upsertTranscript,
+} from "../../store";
 import { _drainInFlight, scheduleEdit, scheduleReprocess } from "../pipeline";
 import { type StepContext, stepByKind } from "../registry";
 import { getStepStates, markStepReady } from "../steps-store";
@@ -496,6 +503,36 @@ describe("the audio chain is an enhancement, not a precondition", () => {
       expect((await getVideo(video.id))?.status).toBe("ready");
     },
     60_000,
+  );
+});
+
+// The chain the most recent run built the master with, from the activity feed.
+async function lastAudioChain(id: string): Promise<string | undefined> {
+  const chains = (await listEvents(id))
+    .filter((e) => e.type === "processing_step" && e.data)
+    .map((e) => JSON.parse(e.data as string) as { kind: string; chain?: string })
+    .filter((d) => d.kind === "audio_chain" && d.chain)
+    .map((d) => d.chain);
+  return chains.at(-1);
+}
+
+describe("the master's audio chain follows the video's choice", () => {
+  test.skipIf(!ffmpegAvailable)(
+    "standard by default, cleanup once the video opts in",
+    async () => {
+      const { id } = await readyEditable(EMPTY_EDL);
+
+      scheduleReprocess(id, { source: "recorded", intent: "present" });
+      await _drainInFlight();
+      expect(await lastAudioChain(id)).toBe("standard");
+
+      await setVideoAudioCleanup(id, true);
+      scheduleReprocess(id, { source: "recorded", intent: "present" });
+      await _drainInFlight();
+      expect(await lastAudioChain(id)).toBe("cleanup");
+      expect((await getStepStates(id)).get("presentation")?.state).toBe("ready");
+    },
+    120_000,
   );
 });
 

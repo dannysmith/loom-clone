@@ -12,12 +12,13 @@ import { duplicateVideo, permanentlyDeleteVideo } from "../../lib/lifecycle";
 import { DATA_DIR } from "../../lib/paths";
 import { scheduleReprocess } from "../../lib/processing/pipeline";
 import { canReprocess, computeReadiness, reprocessability } from "../../lib/processing/readiness";
-import { REGENERABLE_KINDS } from "../../lib/processing/registry";
+import { REGENERABLE_KINDS, takesAudioChain } from "../../lib/processing/registry";
 import { hasActiveRun } from "../../lib/processing/run-lock";
 import { slugFromTitle } from "../../lib/slug-utils";
 import {
   checkSlugAvailable,
   getTranscript,
+  setVideoAudioCleanup,
   trashVideo,
   untrashVideo,
   updateSlug,
@@ -548,6 +549,28 @@ videoRoutes.post("/:id/reprocess", async (c) => {
     source: result.source,
     intent: rebuildFromHls ? "intake" : "present",
   });
+
+  return c.redirect(`/admin/videos/${result.id}?tab=processing&reprocessed=${outcome}`);
+});
+
+// Turn the audio cleanup chain on or off for this video, then rebuild its
+// presentation with the new choice: a `present` run, the same as "Re-run
+// post-processing", so the master and everything cut from it are regenerated.
+videoRoutes.post("/:id/audio-cleanup", async (c) => {
+  const result = await requireVideo(c);
+  if (result instanceof Response) return result;
+
+  if (!canReprocess(result)) {
+    return c.text(`Cannot reprocess a video with status "${result.status}"`, 400);
+  }
+  if (!takesAudioChain(result)) {
+    return c.text("Audio cleanup only applies to recordings with their original audio", 400);
+  }
+
+  const enabled = (await c.req.parseBody()).enabled === "true";
+  await setVideoAudioCleanup(result.id, enabled);
+  await logEvent(result.id, "reprocess_requested", { audioCleanup: enabled });
+  const outcome = scheduleReprocess(result.id, { source: result.source, intent: "present" });
 
   return c.redirect(`/admin/videos/${result.id}?tab=processing&reprocessed=${outcome}`);
 });

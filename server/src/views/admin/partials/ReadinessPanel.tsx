@@ -5,6 +5,7 @@ import {
   type ReadinessIcon,
   type ReadinessItem,
 } from "../../../lib/processing/readiness";
+import { takesAudioChain } from "../../../lib/processing/registry";
 
 const GLYPH: Record<ReadinessIcon, string> = {
   ready: "✅",
@@ -13,10 +14,12 @@ const GLYPH: Record<ReadinessIcon, string> = {
   na: "—",
 };
 
-// The post-processing tab: the reprocess controls (global re-run / from-HLS
-// rebuild / data-loss notice) on top, then a per-artifact status table — rows
-// in pipeline order, each with its status icon and a dependency-aware "↻"
-// regenerate button.
+// The post-processing tab: the reprocess controls (global re-run / audio
+// cleanup toggle / from-HLS rebuild / data-loss notice) on top, then a
+// per-artifact status table — rows in pipeline order, each with its status icon
+// and a dependency-aware "↻" regenerate button. Every rebuild reapplies the
+// committed edit (edits.json is an input to the master), so none of these
+// controls can lose one.
 export function ReadinessPanel({
   video,
   readiness,
@@ -28,25 +31,10 @@ export function ReadinessPanel({
 }) {
   const reprocessable = canReprocess(video);
   const { dataLoss, canRebuildSource } = readiness.reprocess;
-  const edited = Boolean(video.lastEditedAt);
-
-  // Confirmation copy — edited videos warn that reprocessing discards the edit.
-  const rerunConfirm = edited
-    ? "This is an edited video — re-running post-processing will DISCARD the edit and rebuild from the original recording. Continue?"
-    : "Re-run post-processing for this video?";
-  const rebuildConfirm = edited
-    ? "This is an edited video — rebuilding from HLS will DISCARD the edit and regenerate everything from the original recording. Continue?"
-    : "Re-stitch source.mp4 from HLS and regenerate everything?";
 
   return (
     <div class="readiness" id="readiness-panel">
       {notice && <p class="readiness-notice">{notice}</p>}
-      {edited && reprocessable && !dataLoss && (
-        <p class="readiness-edit-warning">
-          ⚠ This is an edited video. Re-running post-processing will discard the edit and rebuild
-          from the original recording.
-        </p>
-      )}
       {reprocessable &&
         (dataLoss ? (
           <p class="readiness-dataloss">
@@ -58,17 +46,35 @@ export function ReadinessPanel({
             <form
               method="post"
               action={`/admin/videos/${video.id}/reprocess`}
-              hx-confirm={rerunConfirm}
+              hx-confirm="Re-run post-processing for this video?"
             >
               <button type="submit" class="btn btn--sm">
                 Re-run post-processing
               </button>
             </form>
+            {takesAudioChain(video) && (
+              <form
+                method="post"
+                action={`/admin/videos/${video.id}/audio-cleanup`}
+                hx-confirm={
+                  video.audioCleanup
+                    ? "Rebuild this video with the standard audio chain only?"
+                    : "Rebuild this video with audio cleanup (denoise, gate and leveling)?"
+                }
+              >
+                <input type="hidden" name="enabled" value={String(!video.audioCleanup)} />
+                <button type="submit" class="btn btn--sm">
+                  {video.audioCleanup
+                    ? "Rebuild without audio cleanup"
+                    : "Rebuild with audio cleanup"}
+                </button>
+              </form>
+            )}
             {canRebuildSource && video.source === "recorded" && (
               <form
                 method="post"
                 action={`/admin/videos/${video.id}/reprocess`}
-                hx-confirm={rebuildConfirm}
+                hx-confirm="Re-stitch source.mp4 from HLS and regenerate everything?"
               >
                 <input type="hidden" name="rebuild" value="hls" />
                 <button type="submit" class="btn btn--sm">

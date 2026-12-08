@@ -255,10 +255,18 @@ export async function runPipeline(videoId: string, opts: RunOpts): Promise<void>
     return;
   }
 
-  // A master built without its audio chain is still served, and looks identical
-  // to a processed one — so say so where the video's history is recorded.
-  if (ctx.scratch.audioChainError) {
-    await logStep(videoId, "audio_chain", "failed", ctx.scratch.audioChainError);
+  // Which audio chain the master got is invisible in the file itself, and a
+  // failed chain still leaves a served master — so record both where the
+  // video's history is kept.
+  for (const error of ctx.scratch.audioChainErrors ?? []) {
+    await logStep(videoId, "audio_chain", "failed", error);
+  }
+  if (ctx.scratch.audioChain) {
+    await recordEvent(videoId, "processing_step", {
+      kind: "audio_chain",
+      state: "ready",
+      chain: ctx.scratch.audioChain,
+    });
   }
 
   if (opts.intent !== "only") {

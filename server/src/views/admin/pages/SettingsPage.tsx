@@ -37,16 +37,51 @@ export function SettingsPage({ activeTab, children }: Props) {
   );
 }
 
-// The system health + stats view, fed by the same collector the daily
-// self-check cron reports to healthchecks.io (lib/self-check.ts). Rows that
-// only exist inside the production container are hidden when their data
-// isn't available: container memory is null outside a container (local dev),
-// and the last-backup marker only exists on the VPS where backup.sh writes it.
-export function GeneralPane({ report }: { report: SelfCheckReport }) {
+// The global audio cleanup setting. Saves on change and re-renders itself from
+// what was stored. The checkbox is disabled while a save is in flight: a second
+// change queued on this form would be dropped when the response replaces it.
+export function AudioCleanupSetting({ enabled }: { enabled: boolean }) {
+  return (
+    <form
+      class="system-section"
+      hx-post="/admin/settings/audio-cleanup"
+      hx-trigger="change"
+      hx-swap="outerHTML"
+      hx-disabled-elt="find input"
+    >
+      <h3 class="system-section-title">Post-processing</h3>
+      <label class="system-toggle">
+        <input type="checkbox" name="enabled" value="true" checked={enabled} />
+        Clean up audio on new recordings
+      </label>
+      <p class="system-note">
+        Adds denoising, a noise gate and leveling on top of the standard high-pass and loudness
+        normalisation. Only affects recordings made after you change it. To change a single video,
+        use its Processing tab.
+      </p>
+    </form>
+  );
+}
+
+// Settings first, then the system health + stats view, fed by the same
+// collector the daily self-check cron reports to healthchecks.io
+// (lib/self-check.ts). Rows that only exist inside the production container are
+// hidden when their data isn't available: container memory is null outside a
+// container (local dev), and the last-backup marker only exists on the VPS
+// where backup.sh writes it.
+export function GeneralPane({
+  report,
+  audioCleanup,
+}: {
+  report: SelfCheckReport;
+  audioCleanup: boolean;
+}) {
   const { stats } = report;
   const usedBytes = stats.disk.totalBytes - stats.disk.freeBytes;
   return (
     <div>
+      <AudioCleanupSetting enabled={audioCleanup} />
+
       <div class="system-section">
         <h3 class="system-section-title">Health</h3>
         {report.healthy ? (

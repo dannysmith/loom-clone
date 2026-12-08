@@ -141,6 +141,9 @@ export async function duplicateVideo(id: string): Promise<Video> {
       // it travels with it. Getting this wrong on a copy would either double-
       // process its audio or leave a pristine source unprocessed.
       sourcePristine: original.sourcePristine,
+      // The copied master was built with the original's audio choice, so a
+      // rebuild of the copy should make the same one.
+      audioCleanup: original.audioCleanup,
     })
     .returning();
   if (!duplicate) throw new Error("Failed to create duplicate video");

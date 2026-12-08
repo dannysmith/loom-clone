@@ -23,4 +23,4 @@ The server's audio chain (arnndn → afftdn → agate → dynaudnorm) is too agg
 - [x] Tests
 - [x] Docs: `audio-post-processing.md` (including that loudnorm always runs in dynamic mode on these recordings), `server-routes-and-api.md`
 - [x] `bun run check:all`
-- [ ] Danny: try the toggle and button in the browser, listen to a rebuilt video, then commit and deploy
+- [x] Danny: checked the toggle and buttons, listened to both chains on corpus clips. Standard sounds like the raw recording at the right volume; cleanup shows the problems the audiolab is working on.

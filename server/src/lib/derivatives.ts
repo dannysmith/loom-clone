@@ -277,15 +277,33 @@ export async function setPresentationMetadata(
 
 // --- Audio processing chain ---
 //
-// highpass=80 → arnndn(cb.rnnn) → afftdn(profiled nf, nr=12)
-//   → agate(-45 dBFS, 5/300 ms, soft 2.5 dB knee, ratio 10)
-//   → dynaudnorm(f=500, g=11, m=10) → loudnorm(-14 LUFS, two-pass)
+// Two chains, both ending in two-pass loudnorm:
 //
-// Order is part of the design: gate runs after denoise so the threshold can
-// sit well below speech without clipping word ends; dynaudnorm runs after
-// the gate so it never sees noise to amplify; loudnorm is last so the global
-// target stays exact. The afftdn noise floor (`nf`) is profiled per recording
-// from the loudest silent region (see profileNoiseFloor).
+//   standard: highpass=60 → loudnorm(-14 LUFS)
+//   cleanup:  highpass=60 → arnndn(cb.rnnn) → afftdn(profiled nf, nr=12)
+//               → agate(-45 dBFS, 5/300 ms, soft 2.5 dB knee, ratio 10)
+//               → dynaudnorm(f=500, g=11, m=10) → loudnorm(-14 LUFS)
+//
+// Every recording gets the standard chain. The cleanup chain runs only for a
+// video that opts in (`videos.audio_cleanup`): on an already-clean recording
+// its denoisers and gate can leave the voice sounding processed or garbled.
+//
+// The high-pass sits at 60 Hz rather than the textbook 80 so it strips
+// sub-sonic rumble without touching a deep voice's ~85 Hz fundamental; 80 Hz
+// audibly thinned Danny's recordings.
+//
+// In the cleanup chain, order is part of the design: gate runs after denoise so
+// the threshold can sit well below speech without clipping word ends;
+// dynaudnorm runs after the gate so it never sees noise to amplify; loudnorm is
+// last so the global target stays exact. The afftdn noise floor (`nf`) is
+// profiled per recording from the longest silent region (see profileNoiseFloor).
+//
+// loudnorm asks for `linear=true`, but ffmpeg only honours it when the
+// measured true peak leaves room for one fixed gain change. Quiet mic
+// recordings almost never do (a typical Yeti take needs ~+22 dB with peaks
+// around -14 dBTP), so in practice pass 2 runs in dynamic mode: level riding
+// over ~3 s windows plus a true-peak limiter. Output still lands within about
+// 1.5 LU of -14 with either chain.
 //
 // Video track is copied; audio re-encoded to AAC 160 kbps.
 
@@ -322,27 +340,37 @@ const NOISE_FLOOR_MAX_DB = -30;
 // quantisation is inaudible here. Remove it once arnndn is fixed upstream.
 const ARNNDN_NAN_GUARD = "aformat=sample_fmts=s16,aformat=sample_fmts=fltp";
 
-function audioFilterChain(noiseFloorDb: number): string {
-  // Linear threshold for -45 dBFS = 10^(-45/20) ≈ 0.0056. Hardcoded rather
-  // than computed at call time — the gate threshold is a tuned constant.
-  const filters = [
-    "highpass=f=80",
-    `arnndn=m=${ARNNDN_MODEL}`,
-    ARNNDN_NAN_GUARD,
-    `afftdn=nf=${noiseFloorDb}:nr=12`,
-    "agate=threshold=0.0056:ratio=10:attack=5:release=300:knee=2.5",
-    "dynaudnorm=f=500:g=11:m=10:p=0.95",
-  ];
+// Selects the cleanup chain. Absent means the standard chain.
+export type AudioCleanup = {
+  // afftdn's noise floor in dB. Callers profile it from the source with
+  // profileNoiseFloorFor.
+  noiseFloorDb: number;
+};
+
+// Everything before loudnorm, which the two passes append themselves.
+function audioFilterChain(cleanup: AudioCleanup | undefined): string {
+  const filters = ["highpass=f=60"];
+  if (cleanup) {
+    filters.push(
+      `arnndn=m=${ARNNDN_MODEL}`,
+      ARNNDN_NAN_GUARD,
+      `afftdn=nf=${cleanup.noiseFloorDb}:nr=12`,
+      // Linear threshold for -45 dBFS = 10^(-45/20) ≈ 0.0056. Hardcoded rather
+      // than computed at call time — the gate threshold is a tuned constant.
+      "agate=threshold=0.0056:ratio=10:attack=5:release=300:knee=2.5",
+      "dynaudnorm=f=500:g=11:m=10:p=0.95",
+    );
+  }
   return filters.join(",");
 }
 
-function loudnormPass1Filter(noiseFloorDb: number): string {
-  return `${audioFilterChain(noiseFloorDb)},loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json`;
+function loudnormPass1Filter(cleanup: AudioCleanup | undefined): string {
+  return `${audioFilterChain(cleanup)},loudnorm=I=-14:TP=-1.5:LRA=11:print_format=json`;
 }
 
-function loudnormPass2Filter(noiseFloorDb: number, m: LoudnormMeasurement): string {
+function loudnormPass2Filter(cleanup: AudioCleanup | undefined, m: LoudnormMeasurement): string {
   return (
-    `${audioFilterChain(noiseFloorDb)},loudnorm=I=-14:TP=-1.5:LRA=11` +
+    `${audioFilterChain(cleanup)},loudnorm=I=-14:TP=-1.5:LRA=11` +
     `:measured_I=${m.input_i}:measured_TP=${m.input_tp}` +
     `:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}` +
     `:offset=${m.target_offset}:linear=true`
@@ -437,48 +465,41 @@ function parseLoudnormJson(stderr: string): LoudnormMeasurement {
   return data as unknown as LoudnormMeasurement;
 }
 
-// Checks whether the arnndn model file exists. If not, audio processing
-// is skipped with a clear error.
-async function checkAudioModel(): Promise<boolean> {
-  const file = Bun.file(ARNNDN_MODEL);
-  if (!(await file.exists())) {
-    console.error(
-      `[derivatives] arnndn model not found at ${ARNNDN_MODEL} — audio processing will be skipped. ` +
-        "Download cb.rnnn from https://github.com/richardpl/arnndn-models and place it in server/assets/audio-models/.",
-    );
-    return false;
-  }
-  return true;
-}
-
 // Two-pass audio processing from `inputPath` to `outputPath`: the video track is
-// copied untouched, the audio is run through the chain above and re-encoded.
-// Nothing is modified in place — this is what makes the pristine source.mp4
-// possible, and what makes "reprocess with a better chain" a repeatable
-// operation rather than a one-shot.
+// copied untouched, the audio is run through the standard chain above (or the
+// cleanup chain, when `opts.cleanup` is given) and re-encoded. Nothing is
+// modified in place — this is what makes the pristine source.mp4 possible, and
+// what makes "reprocess with a better chain" a repeatable operation rather than
+// a one-shot.
 //
-// `opts.noiseFloorDb` feeds afftdn. Callers profile it from the SOURCE (see
-// profileNoiseFloor) even when the input here is an edited cut, because silence
-// timestamps are in source coordinates; the measured floor is a property of the
-// recording, not of the cut.
+// `opts.cleanup.noiseFloorDb` feeds afftdn. Callers profile it from the SOURCE
+// (see profileNoiseFloor) even when the input here is an edited cut, because
+// silence timestamps are in source coordinates; the measured floor is a
+// property of the recording, not of the cut.
 //
-// Returns true when the audio was processed; false when it was skipped (no audio
-// stream, or the arnndn model is missing) — in which case nothing is written and
-// the caller is responsible for producing `outputPath` some other way.
+// Returns true when the audio was processed; false when there's no audio stream
+// to process — in which case nothing is written and the caller is responsible
+// for producing `outputPath` some other way. Throws when ffmpeg fails, or when
+// the cleanup chain is asked for and its arnndn model is missing.
 export async function applyAudioChain(
   inputPath: string,
   outputPath: string,
-  opts: { noiseFloorDb?: number } = {},
+  opts: { cleanup?: AudioCleanup } = {},
 ): Promise<boolean> {
   if (!(await hasAudioStream(inputPath))) return false;
-  if (!(await checkAudioModel())) return false;
+  const { cleanup } = opts;
+  if (cleanup && !(await Bun.file(ARNNDN_MODEL).exists())) {
+    throw new Error(
+      `arnndn model not found at ${ARNNDN_MODEL} — download cb.rnnn from ` +
+        "https://github.com/richardpl/arnndn-models into server/assets/audio-models/",
+    );
+  }
 
   const fp = requireFfmpeg();
 
   const sourcePath = inputPath;
-  const noiseFloorDb = opts.noiseFloorDb ?? DEFAULT_NOISE_FLOOR_DB;
 
-  // Pass 1: measure loudness through the full denoise chain.
+  // Pass 1: measure loudness through the chain.
   //
   // MUST stay at `-loglevel info`: loudnorm's `print_format=json` measurement
   // block is logged at info level and is suppressed at `error`/`warning`
@@ -495,7 +516,7 @@ export async function applyAudioChain(
     "-i",
     sourcePath,
     "-af",
-    loudnormPass1Filter(noiseFloorDb),
+    loudnormPass1Filter(cleanup),
     "-f",
     "null",
     "-",
@@ -516,7 +537,7 @@ export async function applyAudioChain(
     "-i",
     sourcePath,
     "-af",
-    loudnormPass2Filter(noiseFloorDb, measurement),
+    loudnormPass2Filter(cleanup, measurement),
     "-c:v",
     "copy",
     "-c:a",

@@ -35,6 +35,7 @@ import { type EventType, logEvent } from "./events";
 import { nowIso } from "./format";
 import { DATA_DIR } from "./paths";
 import { searchVideoIds, updateFtsTranscript } from "./search";
+import { getAudioCleanupDefault } from "./settings";
 
 // Re-export for convenience — routes import Video from here alongside store
 // functions rather than reaching into db/schema directly.
@@ -186,15 +187,18 @@ function generateSlug(): string {
   }
 }
 
+// Creates a recording. It takes the current audio cleanup setting with it, so
+// changing the setting later only affects recordings made after the change.
 export async function createVideo(): Promise<Video> {
   const db = getDb();
   const id = crypto.randomUUID();
   const slug = generateSlug();
   const now = nowIso();
+  const audioCleanup = await getAudioCleanupDefault();
 
   const [video] = await db
     .insert(videos)
-    .values({ id, slug, createdAt: now, updatedAt: now })
+    .values({ id, slug, audioCleanup, createdAt: now, updatedAt: now })
     .returning();
   if (!video) throw new Error("failed to create video");
 
@@ -650,6 +654,15 @@ export async function setVideoStatus(id: string, status: Video["status"]): Promi
     .returning();
   if (!video) throw new Error(`Video ${id} not found`);
   return video;
+}
+
+// Turns the audio cleanup chain on or off for one video. Takes effect the next
+// time its presentation master is rebuilt.
+export async function setVideoAudioCleanup(id: string, enabled: boolean): Promise<void> {
+  await getDb()
+    .update(videos)
+    .set({ audioCleanup: enabled, updatedAt: nowIso() })
+    .where(eq(videos.id, id));
 }
 
 // Footage is fully uploaded (all expected segments present). Caches the

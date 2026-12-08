@@ -513,6 +513,7 @@ Routes in `routes/admin/editor.ts`, mounted at `/admin/videos`. See [Admin Edito
 |--------|------|---------|
 | POST | `/admin/videos/:id/reprocess` | Rebuild the presentation set from the preserved source, honouring whatever EDL is on disk — so reprocessing an edited video regenerates the same cut rather than discarding it. Form `rebuild=hls` re-stitches the source first, which also restores `source_pristine`. 302 → `/admin/videos/:id?tab=processing&reprocessed=<started\|queued\|skipped>`. 400 if the status can't be reprocessed, or `rebuild=hls` when the HLS segments are gone. Logs `reprocess_requested` |
 | POST | `/admin/videos/:id/reprocess/:kind` | Regenerate a single artifact from whatever it declares as its input (`kind` must be in `REGENERABLE_KINDS` — the server-runnable steps minus `source` and `presentation`; the Mac-sent steps like `transcript`/`words` are excluded too, since the server can't regenerate them). Same 302. 400 on bad status, non-regenerable kind, or missing/invalid `source.mp4` |
+| POST | `/admin/videos/:id/audio-cleanup` | Turn the [audio cleanup chain](audio-post-processing.md#choosing-the-chain) on (form `enabled=true`) or off (anything else) for this video, then start a `present` run so the master is rebuilt with it. Same 302. 400 on bad status, or for a video that never gets an audio chain (uploads, non-pristine sources). Logs `reprocess_requested` with `{ audioCleanup }` |
 
 ### Admin media (session-gated, serves by video ID regardless of visibility)
 
@@ -527,6 +528,7 @@ Routes in `routes/admin/editor.ts`, mounted at `/admin/videos`. See [Admin Edito
 
 | Method | Path | Purpose |
 |--------|------|---------|
+| POST | `/admin/settings/audio-cleanup` | Set whether new recordings get the [audio cleanup chain](audio-post-processing.md#choosing-the-chain) (checkbox `enabled=true`; absent means off). Posted by htmx on change; returns the re-rendered setting form |
 | POST | `/admin/settings/tags` | Create tag |
 | GET | `/admin/settings/tags/:id/edit` | Tag edit form partial |
 | GET | `/admin/settings/tags/:id/display` | Tag display partial |

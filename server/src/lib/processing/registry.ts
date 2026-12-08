@@ -24,6 +24,7 @@ import { join } from "path";
 import type { ProcessingStepKind, Video, VideoProcessingStep } from "../../db/schema";
 import { buildServedCaptions } from "../captions";
 import {
+  type AudioCleanup,
   applyAudioChain,
   extractMetadata,
   generateSourceFromHls,
@@ -105,10 +106,12 @@ export type StepContext = {
     // How long the master should be, from the EDL's kept segments. The check on
     // the produced file compares against this rather than against itself.
     expectedPresentationDuration?: number;
-    // Set when the audio chain failed and the master was built without it, so
-    // the run can surface that on the activity feed rather than leaving a
-    // silently-unenhanced video looking identical to a processed one.
-    audioChainError?: string;
+    // Which audio chain built the master, and any that failed on the way there,
+    // so the run can record both on the activity feed. Without that, a master
+    // that fell back to a lesser chain (or to none) looks identical to one that
+    // didn't.
+    audioChain?: "standard" | "cleanup";
+    audioChainErrors?: string[];
   };
 };
 
@@ -189,6 +192,46 @@ async function jsonParses(path: string): Promise<boolean> {
   }
 }
 
+// Whether a video's presentation master gets an audio chain at all. Uploads
+// aren't mic recordings, and a legacy source already carries the cleanup chain
+// — running any chain over it would process the audio twice. For these the
+// per-video audio cleanup choice has nothing to act on.
+export function takesAudioChain(video: Pick<Video, "source" | "sourcePristine">): boolean {
+  return video.source === "recorded" && video.sourcePristine;
+}
+
+// Run one audio chain (the cleanup chain when `cleanup` is given, else the
+// standard one) from `input` into `out`, recording the outcome on ctx.scratch.
+// Returns whether it produced `out`.
+//
+// Audio processing is an ENHANCEMENT. A video with un-enhanced audio is worth
+// far more than no video at all, so a failure here degrades to the next
+// fallback rather than failing the step and leaving nothing to serve. Loud,
+// because it should be looked at: ffmpeg's arnndn can emit a frame of NaNs at
+// end-of-stream, non-deterministically, which the AAC encoder then refuses. A
+// later reprocess retries the chain.
+async function tryAudioChain(
+  ctx: StepContext,
+  input: string,
+  out: string,
+  cleanup?: AudioCleanup,
+): Promise<boolean> {
+  const chain = cleanup ? "cleanup" : "standard";
+  try {
+    const produced = await applyAudioChain(input, out, { cleanup });
+    if (produced) ctx.scratch.audioChain = chain;
+    return produced;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[pipeline] ${ctx.videoId} ${chain} audio chain failed:`, message);
+    ctx.scratch.audioChainErrors = [
+      ...(ctx.scratch.audioChainErrors ?? []),
+      `${chain}: ${message}`,
+    ];
+    return false;
+  }
+}
+
 // Produce the presentation master: the EDL applied to the pristine source, with
 // the audio chain over the result. Returns the probe of what it produced.
 //
@@ -208,9 +251,7 @@ async function buildPresentation(ctx: StepContext): Promise<void> {
   // the file itself — see the validate below.
   ctx.scratch.expectedPresentationDuration = keptDuration(kept);
 
-  // Uploads aren't mic recordings, and a legacy source already carries the chain
-  // — re-running it would process the audio twice.
-  const wantsAudioChain = ctx.source === "recorded" && ctx.video.sourcePristine;
+  const wantsAudioChain = takesAudioChain(ctx.video);
 
   const cutTmp = `${out}.cut`;
   try {
@@ -222,25 +263,16 @@ async function buildPresentation(ctx: StepContext): Promise<void> {
 
     let produced = false;
     if (wantsAudioChain) {
-      const noiseFloorDb = await profileNoiseFloorFor(source, await ensureSilences(ctx));
-      try {
-        produced = await applyAudioChain(chainInput, out, { noiseFloorDb });
-      } catch (err) {
-        // The audio chain is an ENHANCEMENT. A video with un-enhanced audio is
-        // worth far more than no video at all, so a failure here degrades to an
-        // unprocessed master rather than failing the step and leaving nothing to
-        // serve. Loud, because it should be looked at: ffmpeg's arnndn can emit
-        // a frame of NaNs at end-of-stream, non-deterministically, which the AAC
-        // encoder then refuses. A later reprocess retries the chain.
-        console.error(
-          `[pipeline] ${ctx.videoId} audio chain failed — building an unprocessed master:`,
-          err instanceof Error ? err.message : err,
-        );
-        ctx.scratch.audioChainError = err instanceof Error ? err.message : String(err);
+      // The cleanup chain when the video opts in, falling back to the standard
+      // chain if it fails.
+      if (ctx.video.audioCleanup) {
+        const noiseFloorDb = await profileNoiseFloorFor(source, await ensureSilences(ctx));
+        produced = await tryAudioChain(ctx, chainInput, out, { noiseFloorDb });
       }
+      if (!produced) produced = await tryAudioChain(ctx, chainInput, out);
     }
-    // No chain, or it declined (no audio stream / missing model): the master is
-    // the cut — or the source itself — remuxed with a faststart header.
+    // No chain, or every chain declined (no audio stream) or failed: the master
+    // is the cut — or the source itself — remuxed with a faststart header.
     if (!produced) await remuxCopy(chainInput, out);
   } finally {
     await Bun.file(cutTmp)

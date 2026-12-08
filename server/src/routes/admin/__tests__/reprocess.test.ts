@@ -8,7 +8,13 @@ import { videos } from "../../../db/schema";
 import { listEvents } from "../../../lib/events";
 import { DATA_DIR } from "../../../lib/paths";
 import { markStepReady } from "../../../lib/processing/steps-store";
-import { completeVideo, createVideo } from "../../../lib/store";
+import {
+  completeVideo,
+  createUploadedVideo,
+  createVideo,
+  getVideo,
+  setVideoAudioCleanup,
+} from "../../../lib/store";
 import { setupTestEnv, type TestEnv, teardownTestEnv } from "../../../test-utils";
 
 // Admin mutations are CSRF-protected; a matching Origin satisfies the check.
@@ -197,5 +203,50 @@ describe("video detail readiness section", () => {
     // The tab nav link is present on the default (events) page.
     const html = await (await app.request(`/admin/videos/${video.id}`)).text();
     expect(html).toContain(`/admin/videos/${video.id}/partials/tabs?tab=processing`);
+  });
+});
+
+describe("POST /admin/videos/:id/audio-cleanup", () => {
+  test("stores the choice, rebuilds the presentation and logs it", async () => {
+    const app = createApp();
+    const video = await createVideo();
+    await setStatus(video.id, "processing_failed");
+
+    const res = await app.request(
+      `/admin/videos/${video.id}/audio-cleanup`,
+      postForm({ enabled: "true" }),
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `/admin/videos/${video.id}?tab=processing&reprocessed=started`,
+    );
+    expect((await getVideo(video.id))?.audioCleanup).toBe(true);
+    const requested = (await listEvents(video.id)).find((e) => e.type === "reprocess_requested");
+    expect(JSON.parse(requested?.data ?? "{}")).toEqual({ audioCleanup: true });
+  });
+
+  test("refused for an upload, which never gets an audio chain", async () => {
+    const app = createApp();
+    const video = await createUploadedVideo({});
+    await setStatus(video.id, "processing_failed");
+
+    const res = await app.request(
+      `/admin/videos/${video.id}/audio-cleanup`,
+      postForm({ enabled: "true" }),
+    );
+    expect(res.status).toBe(400);
+    expect((await getVideo(video.id))?.audioCleanup).toBe(false);
+  });
+
+  test("the Processing tab offers the opposite of the video's current choice", async () => {
+    const app = createApp();
+    const video = await createVideo();
+    await completeVideo(video.id);
+    await makeReadySource(video.id);
+    const tab = async () => (await app.request(`/admin/videos/${video.id}?tab=processing`)).text();
+
+    expect(await tab()).toContain("Rebuild with audio cleanup");
+    await setVideoAudioCleanup(video.id, true);
+    expect(await tab()).toContain("Rebuild without audio cleanup");
   });
 });

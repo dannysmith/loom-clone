@@ -5,6 +5,7 @@ import {
   type ReadinessIcon,
   type ReadinessItem,
 } from "../../../lib/processing/readiness";
+import { takesAudioChain } from "../../../lib/processing/registry";
 
 const GLYPH: Record<ReadinessIcon, string> = {
   ready: "✅",
@@ -13,8 +14,9 @@ const GLYPH: Record<ReadinessIcon, string> = {
   na: "—",
 };
 
-// The post-processing tab: the reprocess controls (global re-run / from-HLS
-// rebuild / data-loss notice) on top, then a per-artifact status table — rows
+// The post-processing tab: the reprocess controls (global re-run / audio
+// cleanup toggle / from-HLS rebuild / data-loss notice) on top, then a
+// per-artifact status table — rows
 // in pipeline order, each with its status icon and a dependency-aware "↻"
 // regenerate button.
 export function ReadinessPanel({
@@ -64,6 +66,24 @@ export function ReadinessPanel({
                 Re-run post-processing
               </button>
             </form>
+            {takesAudioChain(video) && (
+              <form
+                method="post"
+                action={`/admin/videos/${video.id}/audio-cleanup`}
+                hx-confirm={
+                  video.audioCleanup
+                    ? "Rebuild this video with the standard audio chain only?"
+                    : "Rebuild this video with audio cleanup (denoise, gate and leveling)?"
+                }
+              >
+                <input type="hidden" name="enabled" value={String(!video.audioCleanup)} />
+                <button type="submit" class="btn btn--sm">
+                  {video.audioCleanup
+                    ? "Rebuild without audio cleanup"
+                    : "Rebuild with audio cleanup"}
+                </button>
+              </form>
+            )}
             {canRebuildSource && video.source === "recorded" && (
               <form
                 method="post"

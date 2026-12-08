@@ -19,6 +19,7 @@ import {
   getSegmentDurations,
   getTranscript,
   getVideo,
+  setVideoAudioCleanup,
   setVideoStatus,
   trashVideo,
   updateVideo,
@@ -112,6 +113,14 @@ describe("duplicateVideo", () => {
     const steps = await getStepStates(dup.id);
     expect(steps.get("peaks")?.state).toBe("ready");
     expect(steps.get("metadata")?.state).toBe("ready");
+  });
+
+  test("keeps the original's audio cleanup choice", async () => {
+    const original = await createVideo();
+    await setVideoAudioCleanup(original.id, true);
+
+    const dup = await duplicateVideo(original.id);
+    expect(dup.audioCleanup).toBe(true);
   });
 
   test("appends (1) to title, increments existing suffix", async () => {

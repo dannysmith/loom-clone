@@ -79,6 +79,11 @@ export const videos = sqliteTable(
     // audio chain. Also means the original audio is unrecoverable for that
     // video, so a retroactive chain reprocess leaves it alone.
     sourcePristine: integer("source_pristine", { mode: "boolean" }).notNull().default(true),
+    // Whether the presentation master gets the audio cleanup chain (denoise,
+    // gate, leveling) on top of the standard one. Copied from the global
+    // setting when a recording is created, then changed per video from the
+    // admin, so every rebuild of this video keeps the same choice.
+    audioCleanup: integer("audio_cleanup", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [
     index("videos_trashed_at_idx").on(t.trashedAt),
@@ -308,6 +313,14 @@ export const videoTranscripts = sqliteTable("video_transcripts", {
   plainText: text("plain_text").notNull(),
   wordCount: integer("word_count").notNull(),
   createdAt: text("created_at").notNull().$defaultFn(nowIso),
+});
+
+// Global settings edited in the admin, one row per key. A missing row means the
+// setting has its default, which lives in src/lib/settings.ts alongside the
+// typed accessors.
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
 });
 
 // Inferred types — export for use in store and routes.

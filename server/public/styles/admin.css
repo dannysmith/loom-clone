@@ -1202,6 +1202,15 @@ select.input {
 	color: var(--color-fg-muted);
 }
 
+/* A checkbox setting: the box beside its label. */
+.system-toggle {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	font-size: var(--font-size-sm);
+	cursor: pointer;
+}
+
 /* ------- API keys pane ------- */
 
 .keys-section {

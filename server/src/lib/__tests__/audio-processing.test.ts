@@ -205,6 +205,70 @@ describe("applyAudioChain (end-to-end)", () => {
   );
 });
 
+// A 3 s tone followed by 3 s of low white noise (~-55 dB mean) standing in for
+// room tone in a pause.
+async function generateTonePauseFixture(dir: string): Promise<string> {
+  await mkdir(dir, { recursive: true });
+  const outPath = join(dir, "source.mp4");
+  const proc = Bun.spawn(
+    [
+      "ffmpeg",
+      "-y",
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "color=size=320x240:rate=15:duration=6:color=black",
+      "-filter_complex",
+      [
+        "sine=frequency=220:duration=3:sample_rate=48000[tone]",
+        "anoisesrc=duration=3:amplitude=0.003:color=white:sample_rate=48000[pause]",
+        "[tone][pause]concat=n=2:v=0:a=1[out]",
+      ].join(";"),
+      "-map",
+      "0:v",
+      "-map",
+      "[out]",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "ultrafast",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "128k",
+      "-movflags",
+      "+faststart",
+      outPath,
+    ],
+    { stderr: "pipe", stdout: "pipe" },
+  );
+  const [stderr, exitCode] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
+  if (exitCode !== 0) throw new Error(`tone/pause fixture failed: ${stderr}`);
+  return outPath;
+}
+
+describe("applyAudioChain (standard chain)", () => {
+  test.skipIf(!ffmpegAvailable)(
+    "leaves the room tone in pauses rather than gating it out",
+    async () => {
+      const dir = join(DATA_DIR, "test-audio-standard-pause");
+      const sourcePath = await generateTonePauseFixture(dir);
+      const outPath = join(dir, "out.mp4");
+
+      await applyAudioChain(sourcePath, outPath);
+
+      // The pause goes in at ~-55 dB and loudnorm only raises it. A gate or
+      // denoiser would push it far below -60; the standard chain has neither.
+      const pauseDb = await meanVolume(outPath, 3.5, 2);
+      expect(pauseDb).toBeGreaterThan(-60);
+    },
+    60_000,
+  );
+});
+
 // --- Chain-effect tests: noise floor + dynamic-range compression ---
 
 // Build a multi-segment fixture from real macOS `say` TTS: loud speech
@@ -357,7 +421,11 @@ async function meanVolume(file: string, start: number, length: number): Promise<
   return Number.parseFloat(match[1]);
 }
 
-describe("applyAudioChain (chain effects, needs macOS say)", () => {
+// The cleanup chain with the fallback noise floor, as used when no silence
+// could be profiled.
+const CLEANUP = { cleanup: { noiseFloorDb: -50 } };
+
+describe("applyAudioChain (cleanup chain effects, needs macOS say)", () => {
   test.skipIf(!ffmpegAvailable || !sayAvailable)(
     "gate floors the noise pad in silent regions",
     async () => {
@@ -365,7 +433,7 @@ describe("applyAudioChain (chain effects, needs macOS say)", () => {
       const sourcePath = await generateMultiSegmentFixture(dir);
       const outPath = join(dir, "out.mp4");
 
-      await applyAudioChain(sourcePath, outPath);
+      await applyAudioChain(sourcePath, outPath, CLEANUP);
 
       // Fixture layout: t1 0-5s (loud), n1 5-9s (noise pad), t2 9-14s
       // (quiet), n2 14-18s (noise pad), t3 18-23s. Sample 2 s in the
@@ -384,7 +452,7 @@ describe("applyAudioChain (chain effects, needs macOS say)", () => {
       const sourcePath = await generateMultiSegmentFixture(dir);
       const outPath = join(dir, "out.mp4");
 
-      await applyAudioChain(sourcePath, outPath);
+      await applyAudioChain(sourcePath, outPath, CLEANUP);
 
       // Loud speech t1 (0-5 s), quiet speech t2 (9-14 s, -8 dB before
       // processing). Sample 2 s windows comfortably inside each.

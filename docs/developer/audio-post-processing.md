@@ -157,22 +157,6 @@ It sits after `arnndn` rather than at the end of the chain so a single bad sampl
 
 The standard chain is two ffmpeg invocations (loudnorm pass 1 + pass 2); the cleanup chain adds a short profile pass before them. On a 3-minute recording on an M-series Mac (ffmpeg 9.1), the standard chain took ~15 s and the cleanup chain ~19 s. Most of that is loudnorm's dynamic mode, which works internally at 192 kHz. Still small next to variant encoding.
 
-## A/B bench tool
-
-`server/scripts/audio-bench.ts` runs multiple labelled chain variants against a single input and reports per-output integrated LUFS, true peak, P10 noise floor in silent regions, and P90-P10 dynamic range in speech regions. Useful for retuning parameters or validating chain changes without going through the production pipeline.
-
-```sh
-# Real recording:
-bun run audio:bench path/to/source.mp4
-
-# Synthetic fixture (tone-noise-tone-noise-tone with an 8 dB amplitude swing):
-bun run audio:bench --synthetic
-```
-
-Outputs land in a `bench-<basename>/` directory next to the input — one `out-<chain>.mp4` per variant plus `bench-results.json`. The synthetic variant generates `bench-synthetic.mp4` in the current directory.
-
-Its variants are the stages the cleanup chain was built from (with the old 80 Hz high-pass), not the current two chains. New chain design happens in the `loomclone-audiolab` project.
-
 ## Silence detection (suggested edits)
 
 The derivatives pipeline runs ffmpeg's `silencedetect` against `source.mp4` and writes `derivatives/suggested-edits.json` if any silences ≥ 3 s are found. Running on the pristine source is what makes this work — after the cleanup chain, the gate has driven non-speech regions below the silence threshold and the dynamic range is compressed, making silence indistinguishable from quiet speech; even the standard chain's loudnorm raises the room tone by 20 dB or so. Untouched, true silence is -50 dB or lower, so the -30 dB threshold cleanly separates pauses from speech.
